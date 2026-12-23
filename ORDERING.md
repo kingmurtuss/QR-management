@@ -27,19 +27,22 @@ payment total, accept/preparing/served/cancel, and ordering settings
 ## One-time setup
 
 1. **Required, not optional:** Supabase → SQL Editor → run
-   `supabase/migrations/20261223160000_restaurant_ordering.sql` once.
-   It adds `ordering_enabled`/`upi_id`/`upi_name` to `restaurant_venues`
-   and creates `restaurant_orders`. Until it runs, the counter API
-   returns "Ordering setup pending" (503) and no orders can be placed —
-   the code has no fallback columns. It is idempotent (`if not exists`),
-   so re-running it is safe.
-2. Deploy (Netlify redeploys on push to `main`).
+   `supabase/migrations/20261223180000_qr_rpc_no_service_role.sql` once
+   (idempotent, safe to re-run). It adds ordering columns if missing,
+   a column-limited public-read RLS policy for published venues, and
+   SECURITY DEFINER RPCs (`qr_public_venue`, `qr_place_order`,
+   `qr_claim_paid`, feedback/loyalty/event, and signed-in counter RPCs
+   that check `auth.uid()`).
+2. Deploy (Netlify redeploys on push to `main`). Netlify only needs
+   `SUPABASE_URL` + `SUPABASE_PUBLISHABLE_KEY` — **no service_role
+   secret** is used by the guest or counter APIs, so no secret key
+   needs to be copied between Supabase and Netlify.
 3. Open `/restaurants/counter.html`, select the restaurant, enter its UPI
    ID, tick **Ordering ON**, save. Publish the menu as usual.
 
-Prices are recomputed server-side from the venue menu in
-`netlify/functions/order-api.mjs`; guests only send dish ids + quantities.
-Orders live in `restaurant_orders` (RLS on, service-role only).
+Prices are recomputed in SQL (`qr_place_order`) from the venue menu;
+guests only send dish ids + quantities. Anon can only execute the RPCs
+and read safe columns of published venues — no direct order writes.
 
 ## Why not YouPI PG?
 
