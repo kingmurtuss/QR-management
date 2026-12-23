@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Counter · Orders & Payments</title><link rel="icon" href="/assets/favicon.svg">
+<style>
+body{font:15px/1.5 system-ui;margin:0;background:#f6f3ec;color:#16130e}
+main{max-width:880px;margin:0 auto;padding:20px}
+.card{background:#fff;border-radius:16px;padding:18px;margin:14px 0;box-shadow:0 2px 14px rgba(0,0,0,.07)}
+h1{margin:6px 0}h2{margin:0 0 8px}.muted{color:#666}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+select,input{padding:11px;border:1px solid #ccc;border-radius:10px;font-size:16px}
+button{padding:10px 16px;border:0;border-radius:999px;background:#111;color:#fff;font-weight:700;cursor:pointer}
+button.light{background:#eee;color:#111}button.green{background:#157347}button.red{background:#b00020}
+.pill{display:inline-block;padding:3px 10px;border-radius:999px;background:#eee;font-weight:700;font-size:13px}
+.pill.pending{background:#fff3cd}.pill.claimed_paid{background:#cfe2ff}.pill.paid{background:#d1e7dd}.pill.cancelled,.pill.refunded{background:#f8d7da}
+.order{border-top:1px solid #eee;padding:14px 0}.order:first-of-type{border-top:0}
+.total{font-size:20px;font-weight:800}.err{color:#b00020;font-weight:700}
+label{font-weight:700;display:block;margin:10px 0 4px}
+</style></head>
+<body><main>
+<h1>Counter · Orders</h1>
+<p class="muted">Guest orders, UPI payments to confirm, and pay-at-counter pending bills. Refreshes every 10 seconds.</p>
+<div id="app"><div class="card">Loading…</div></div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2"></script>
+<script src="/restaurants/counter.js"></script>
+</body></html>
