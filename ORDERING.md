@@ -13,15 +13,26 @@ name → choose payment:
   **payment pending**; staff collect cash/UPI at the counter and tap
   **Mark paid**.
 
-Counter dashboard: `/restaurants/counter.html` (sign in at `/restaurants/`
-first with the manager/agent/admin login). It lists orders, pending
+Counter dashboard: `/restaurants/counter.html` — it reuses the same
+Google/manager session as `/restaurants/` (same `qr-field-ops-auth`
+storage key, legacy Supabase key migrated), and also offers its own
+**Continue with Google** button returning straight to the counter page.
+For that return URL to work, Supabase Auth → URL Configuration must
+allow `https://cool-alpaca-655170.netlify.app/restaurants/counter.html`
+(or a `.../restaurants/**` wildcard) in Redirect URLs, with Site URL
+set to the Netlify origin. It lists orders, pending
 payment total, accept/preparing/served/cancel, and ordering settings
 (ordering on/off + restaurant UPI ID collected during restaurant setup).
 
 ## One-time setup
 
-1. Supabase → SQL Editor → run
+1. **Required, not optional:** Supabase → SQL Editor → run
    `supabase/migrations/20261223160000_restaurant_ordering.sql` once.
+   It adds `ordering_enabled`/`upi_id`/`upi_name` to `restaurant_venues`
+   and creates `restaurant_orders`. Until it runs, the counter API
+   returns "Ordering setup pending" (503) and no orders can be placed —
+   the code has no fallback columns. It is idempotent (`if not exists`),
+   so re-running it is safe.
 2. Deploy (Netlify redeploys on push to `main`).
 3. Open `/restaurants/counter.html`, select the restaurant, enter its UPI
    ID, tick **Ordering ON**, save. Publish the menu as usual.

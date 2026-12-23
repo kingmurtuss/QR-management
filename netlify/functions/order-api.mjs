@@ -185,6 +185,7 @@ export default async function handler(req) {
       if (!user) return json({ error: 'Please sign in' }, 401);
 
       if (b.action === 'my-venues') {
+       try {
         const profiles = await db(`profiles?id=eq.${user.id}&select=id,role,active`);
         const p = profiles[0];
         let venues = [];
@@ -201,6 +202,10 @@ export default async function handler(req) {
           }
         }
         return json({ venues });
+       } catch (e) {
+        if (setupPending(e)) return json({ error: 'Ordering setup pending: run supabase/migrations/20261223160000_restaurant_ordering.sql in Supabase SQL Editor, then refresh.' }, 503);
+        throw e;
+       }
       }
 
       if (!uuid.test(b.venue_id || '')) return json({ error: 'Choose a restaurant' }, 400);

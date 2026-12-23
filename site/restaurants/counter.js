@@ -6,10 +6,41 @@
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let sb = null, venues = [], venueId = new URLSearchParams(location.search).get('venue_id') || '', timer = null;
 
+  // Session may live under the app key or Supabase's legacy default key
+  // (Google sign-in on /restaurants/ or /). Read both, restore into the
+  // client, and only then ask getSession — otherwise a signed-in manager
+  // was told to sign in again here.
+  function storedSession() {
+    for (const k of ['qr-field-ops-auth', legacyKey]) {
+      try {
+        const raw = localStorage.getItem(k);
+        if (!raw) continue;
+        const v = JSON.parse(raw);
+        const sess = v?.access_token ? v : v?.currentSession;
+        if (sess?.access_token && sess?.refresh_token) return sess;
+      } catch {}
+    }
+    return null;
+  }
+  let legacyKey = '';
+  async function token() {
+    let { data } = await sb.auth.getSession();
+    if (data.session?.access_token) return data.session.access_token;
+    const stored = storedSession();
+    if (stored) {
+      const { data: restored } = await sb.auth.setSession({
+        access_token: stored.access_token, refresh_token: stored.refresh_token,
+      });
+      if (restored.session?.access_token) return restored.session.access_token;
+      // Expired access token but refresh may still work via stored session.
+      if (stored.expires_at && stored.expires_at * 1000 > Date.now()) return stored.access_token;
+    }
+    return null;
+  }
   async function api(body) {
-    const { data } = await sb.auth.getSession();
-    const token = data.session?.access_token;
-    if (!token) throw new Error('Please sign in first at /restaurants/ then open this counter page again.');
+    const accessToken = await token();
+    if (!accessToken) throw new Error('SIGN_IN_REQUIRED');
+    const token = accessToken;
     const r = await fetch('/api/orders', {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
@@ -32,8 +63,15 @@
       const d = await api({ action: 'orders', venue_id: venueId });
       render(d);
     } catch (e) {
-      app.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p>
+      const signIn = e.message === 'SIGN_IN_REQUIRED';
+      app.innerHTML = `<div class="card"><p class="err">${signIn ? 'Please sign in to see counter orders.' : esc(e.message)}</p>
+        ${signIn ? '<p><button id="google">Continue with Google</button></p>' : ''}
         <p><a href="/restaurants/">Open restaurant sign-in →</a></p></div>`;
+      const g = document.getElementById('google');
+      if (g) g.onclick = () => sb.auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo: location.origin + '/restaurants/counter.html' },
+      });
     }
   }
 
@@ -98,9 +136,14 @@
   }
 
   fetch('/.netlify/functions/public-config').then(r => r.json()).then(c => {
+    legacyKey = 'sb-' + new URL(c.supabaseUrl).hostname.split('.')[0] + '-auth-token';
+    if (!localStorage.getItem('qr-field-ops-auth') && localStorage.getItem(legacyKey)) {
+      localStorage.setItem('qr-field-ops-auth', localStorage.getItem(legacyKey));
+    }
     sb = window.supabase.createClient(c.supabaseUrl, c.supabasePublishableKey, {
-      auth: { persistSession: true, autoRefreshToken: true, storage: window.localStorage, storageKey: 'qr-field-ops-auth' },
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit', storage: window.localStorage, storageKey: 'qr-field-ops-auth' },
     });
+    sb.auth.onAuthStateChange((event) => { if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') load(); });
     load();
     timer = setInterval(() => { if (!document.hidden) load(); }, 10000);
   }).catch(() => { app.innerHTML = '<div class="card err">Connection unavailable.</div>'; });
