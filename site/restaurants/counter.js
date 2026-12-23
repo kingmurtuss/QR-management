@@ -40,10 +40,9 @@
   async function api(body) {
     const accessToken = await token();
     if (!accessToken) throw new Error('SIGN_IN_REQUIRED');
-    const token = accessToken;
     const r = await fetch('/api/orders', {
       method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${accessToken}` },
       body: JSON.stringify(body),
     });
     const d = await r.json();
@@ -75,8 +74,10 @@
     }
   }
 
+  let settingsDirty=false;
   function render(d) {
     const v = d.venue;
+    const prevUpi=document.getElementById('upi')?.value, prevName=document.getElementById('upiname')?.value, prevEnabled=document.getElementById('enabled')?.checked;
     const pending = d.orders.filter(o => o.payment_status === 'pending' || o.payment_status === 'claimed_paid');
     const pendingTotal = pending.reduce((s, o) => s + Number(o.total), 0);
     app.innerHTML = `
@@ -86,18 +87,18 @@
       <span class="pill ${pending.length ? 'pending' : 'paid'}">${pending.length} payment${pending.length === 1 ? '' : 's'} pending · ${money(pendingTotal, 'INR')}</span>
     </div></div>
     <div class="card"><h2>Ordering settings</h2>
-      <label><input type="checkbox" id="enabled" ${v.ordering_enabled ? 'checked' : ''}> Ordering ON for guests (cart + checkout on menu)</label>
+      <label><input type="checkbox" id="enabled" ${(settingsDirty && prevEnabled!==undefined ? prevEnabled : v.ordering_enabled) ? 'checked' : ''}> Ordering ON for guests (cart + checkout on menu)</label>
       <label>Restaurant UPI ID (money goes directly here)</label>
-      <input id="upi" style="width:100%;box-sizing:border-box" value="${esc(v.upi_id)}" placeholder="restaurant@okhdfcbank">
+      <input id="upi" style="width:100%;box-sizing:border-box" value="${esc(settingsDirty && prevUpi!==undefined ? prevUpi : v.upi_id)}" placeholder="restaurant@okhdfcbank">
       <label>UPI display name</label>
-      <input id="upiname" style="width:100%;box-sizing:border-box" value="${esc(v.upi_name)}" placeholder="${esc(v.name)}">
+      <input id="upiname" style="width:100%;box-sizing:border-box" value="${esc(settingsDirty && prevName!==undefined ? prevName : v.upi_name)}" placeholder="${esc(v.name)}">
       <p class="muted">Guest scans the table QR, adds dishes, then pays this UPI ID with the exact bill amount — or chooses pay at counter.</p>
       <div class="row"><button id="save">Save settings</button><span id="save-note" class="muted"></span></div>
     </div>
     <div class="card"><h2>Orders</h2>
       ${d.orders.length ? d.orders.map(o => `
       <div class="order">
-        <div class="row"><b>#${esc(o.code)}</b><span class="total">${money(o.total, o.currency)}</span>
+        <div class="row"><b class="token">Token ${esc(o.code)}</b><span class="total">${money(o.total, o.currency)}</span>
           <span class="pill ${esc(o.payment_status)}">${o.payment_method === 'upi' ? 'UPI' : 'Counter'} · ${esc(o.payment_status.replace('_', ' '))}</span>
           <span class="pill">${esc(o.order_status)}</span>
           <span class="muted">${when(o.created_at)}${o.table_no ? ' · Table ' + esc(o.table_no) : ''}${o.customer_name ? ' · ' + esc(o.customer_name) : ''}${o.customer_phone ? ' · ' + esc(o.customer_phone) : ''}</span></div>
@@ -112,6 +113,7 @@
         </div>
       </div>`).join('') : '<p class="muted">No orders yet. Turn ordering ON above and share the table QR.</p>'}
     </div>`;
+    ['upi','upiname','enabled'].forEach(id=>document.getElementById(id).addEventListener('input',()=>settingsDirty=true));
     document.getElementById('venue').onchange = e => { venueId = e.target.value; load(); };
     document.getElementById('refresh').onclick = load;
     document.getElementById('save').onclick = async () => {
@@ -124,7 +126,7 @@
           upi_id: upi, upi_name: document.getElementById('upiname').value,
           allow_counter_only: enabled && !upi ? confirm('No UPI ID: guests can only pay at counter. Continue?') : false,
         });
-        note.textContent = 'Saved ✓'; venues = []; load();
+        note.textContent = 'Saved ✓'; settingsDirty=false; venues = []; load();
       } catch (e) { note.textContent = e.message; note.className = 'err'; }
     };
     app.querySelectorAll('[data-pay]').forEach(b => b.onclick = async () => {
@@ -145,6 +147,6 @@
     });
     sb.auth.onAuthStateChange((event) => { if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') load(); });
     load();
-    timer = setInterval(() => { if (!document.hidden) load(); }, 10000);
+    timer = setInterval(() => { if (!document.hidden && !settingsDirty && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName||'')) load(); }, 10000);
   }).catch(() => { app.innerHTML = '<div class="card err">Connection unavailable.</div>'; });
 })();

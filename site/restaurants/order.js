@@ -24,14 +24,26 @@
   .yam-cta{width:100%;margin-top:16px;background:#111;color:#fff;border:0;border-radius:14px;padding:16px;font:700 16px system-ui;cursor:pointer}
   .yam-cta:disabled{opacity:.5}.yam-ghost{width:100%;margin-top:10px;background:none;border:0;padding:10px;font:600 15px system-ui;cursor:pointer}
   .yam-qr{display:flex;justify-content:center;margin:16px 0}.yam-qr img,.yam-qr canvas{border:8px solid #fff;box-shadow:0 2px 16px rgba(0,0,0,.18)}
-  .yam-err{color:#b00020;font-weight:600}.yam-muted{color:#555}.yam-total{font-size:19px;font-weight:800}`;
+  .yam-err{color:#b00020;font-weight:600}.yam-muted{color:#555}.yam-total{font-size:19px;font-weight:800}
+  .yam-token{background:#111;color:#fff;border-radius:16px;padding:16px;text-align:center;margin:14px 0}.yam-token small{display:block;letter-spacing:.18em;text-transform:uppercase;opacity:.75;font-weight:700}.yam-token b{display:block;font-size:34px;letter-spacing:.12em;line-height:1.15}.yam-token-btn{position:fixed;left:16px;bottom:16px;z-index:60;background:#157347;color:#fff;border:0;border-radius:999px;padding:14px 18px;font:700 15px system-ui;box-shadow:0 8px 28px rgba(0,0,0,.35);cursor:pointer}`;
   document.head.appendChild(style);
 
-  const money = n => (venue.currency === 'INR' ? '₹' : venue.currency + ' ') + Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+  const money = n => ((venue?.currency || 'INR') === 'INR' ? '₹' : venue.currency + ' ') + Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 });
   const itemById = id => venue.menu.find(i => String(i.id) === String(id));
   const cartCount = () => [...cart.values()].reduce((a, b) => a + b, 0);
   const cartTotal = () => [...cart.entries()].reduce((sum, [id, q]) => sum + Number(itemById(id)?.price || 0) * q, 0);
 
+  const tokenKey = 'yam-last-order-' + slug;
+  const tokenBox = d => `<div class="yam-token"><small>Your token · counter pe ye dikhao</small><b>${esc(d.order.code)}</b></div>`;
+  function saveOrder(d){ try{ localStorage.setItem(tokenKey, JSON.stringify(d)); }catch{} renderTokenBtn(); }
+  function savedOrder(){ try{ return JSON.parse(localStorage.getItem(tokenKey)||'null'); }catch{ return null; } }
+  let tokenBtn=null;
+  function renderTokenBtn(){
+    const d=savedOrder(); if(!d?.order?.code) return;
+    if(!tokenBtn){ tokenBtn=document.createElement('button'); tokenBtn.className='yam-token-btn'; document.body.appendChild(tokenBtn); }
+    tokenBtn.textContent='Token ' + d.order.code;
+    tokenBtn.onclick=()=>{ const x=savedOrder(); if(x) (x.order.payment_method==='upi' && x.upi_link ? showUpi(x) : showCounter(x)); };
+  }
   let cartBtn = null;
   function renderCartBtn() {
     if (!cartBtn) {
@@ -121,11 +133,22 @@
           payment_method: card.querySelector('input[name=yam-pay]:checked').value,
         }),
       });
-      const d = await r.json();
+      const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || 'Could not place order');
+      // Order is placed server-side from here: never surface a UI/render
+      // error as "order failed" (guest would re-order and duplicate).
+      const total = cartTotal();
       cart.clear(); renderCartBtn();
-      if (d.order.payment_method === 'upi' && d.upi_link) showUpi(d);
-      else showCounter(d);
+      const order = d.order || {};
+      const safe = { ...d, order: { ...order,
+        code: order.code || String(order.id || '').slice(0, 8).toUpperCase() || '—',
+        total: Number(order.total ?? total),
+        payment_method: order.payment_method || 'counter' } };
+      saveOrder(safe);
+      try {
+        if (safe.order.payment_method === 'upi' && d.upi_link) showUpi(safe);
+        else showCounter(safe);
+      } catch { showCounter(safe); }
     } catch (e) {
       err.textContent = e.message;
       btn.disabled = false; btn.textContent = `Place order · ${money(cartTotal())}`;
@@ -135,7 +158,7 @@
   function showUpi(d) {
     const card = sheet(`
       <h2>Pay ${money(d.order.total)} by UPI</h2>
-      <p class="yam-muted">Order <b>${esc(d.order.code)}</b> · scan with GPay / PhonePe / Paytm, or tap the button on this phone. Amount is already filled.</p>
+      ${tokenBox(d)}<p class="yam-muted">Scan with GPay / PhonePe / Paytm, or tap the button on this phone. Amount is already filled.</p>
       <div class="yam-qr" id="yam-qr"></div>
       <p style="text-align:center" class="yam-muted">Paying to ${esc(d.upi_id)}</p>
       <a class="yam-cta" style="display:block;text-align:center;text-decoration:none;box-sizing:border-box" href="${esc(d.upi_link)}">Open UPI app · Pay ${money(d.order.total)}</a>
@@ -152,7 +175,7 @@
           body: JSON.stringify({ action: 'claim-paid', order_id: d.order.id, guest_token: d.guest_token }),
         });
         if (!r.ok) throw new Error((await r.json()).error || 'Try again');
-        card.querySelector('#yam-note').innerHTML = '<b>Thank you!</b> Payment sent for counter confirmation. Please show order <b>' + esc(d.order.code) + '</b> if staff ask.';
+        card.querySelector('#yam-note').innerHTML = '<b>Thank you!</b> Payment sent for counter confirmation. Please show token <b>' + esc(d.order.code) + '</b> if staff ask.';
         e.target.textContent = 'Payment submitted ✓';
       } catch (err) { e.target.disabled = false; card.querySelector('#yam-note').textContent = err.message; }
     };
@@ -161,12 +184,13 @@
   function showCounter(d) {
     const card = sheet(`
       <h2>Order placed ✓</h2>
-      <p>Order <b>${esc(d.order.code)}</b> · Total <b>${money(d.order.total)}</b></p>
-      <p class="yam-muted">Payment is <b>pending at the counter</b>. Please pay ${money(d.order.total)} at the counter and show this order code.</p>
+      ${tokenBox(d)}<p>Total <b>${money(d.order.total)}</b></p>
+      <p class="yam-muted">Payment is <b>pending at the counter</b>. Please pay ${money(d.order.total)} at the counter and show this token.</p>
       <button class="yam-cta" id="yam-close">Done</button>`);
     card.querySelector('#yam-close').onclick = closeSheet;
   }
 
+  renderTokenBtn();
   fetch('/api/orders', {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ action: 'menu', slug }),
