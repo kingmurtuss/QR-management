@@ -137,16 +137,16 @@ export default async function handler(req) {
         p_customer_phone: text(b.customer_phone, 20), p_note: text(b.note, 500),
         p_payment_method: method, p_guest_token_hash: hash(token),
       });
-      const order = placed.order;
+      const order = placed.order; const orderId = String(order.id); const code = orderId.slice(0, 8).toUpperCase();
       return json({
         order: {
-          id: order.id, code: order.id.slice(0, 8).toUpperCase(), total: Number(order.total),
+          id: orderId, code, total: Number(order.total),
           currency: order.currency, payment_method: method, payment_status: 'pending',
           items: order.items,
         },
         guest_token: token,
         upi_link: method === 'upi'
-          ? upiLink({ upiId: placed.upi_id, name: placed.upi_name || placed.venue_name, amount: Number(order.total), note: `Order ${order.id.slice(0, 8).toUpperCase()} ${placed.venue_name}` })
+          ? upiLink({ upiId: placed.upi_id, name: placed.upi_name || placed.venue_name, amount: Number(order.total), note: `Order ${code} ${placed.venue_name}` })
           : null,
         upi_id: method === 'upi' ? placed.upi_id : null,
       });
@@ -154,11 +154,11 @@ export default async function handler(req) {
 
     // ---- Guest: "I have paid" (counter still verifies) ----
     if (b.action === 'claim-paid') {
-      if (!uuid.test(b.order_id || '') || !/^[a-f0-9]{64}$/.test(b.guest_token || '')) {
+      if (!/^(\d+|[a-f0-9-]{36})$/i.test(String(b.order_id ?? '')) || !/^[a-f0-9]{64}$/.test(b.guest_token || '')) {
         return json({ error: 'Invalid order' }, 400);
       }
       return json(await rpc('qr_claim_paid', {
-        p_order_id: b.order_id, p_guest_token_hash: hash(b.guest_token),
+        p_order_id: String(b.order_id), p_guest_token_hash: hash(b.guest_token),
       }));
     }
 

@@ -15,16 +15,16 @@
   .yam-add{margin-top:8px;background:#111;color:#fff;border:0;border-radius:999px;padding:8px 16px;font:600 13px system-ui;cursor:pointer}
   .yam-add:disabled{opacity:.45}
   .yam-sheet{position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center}
-  .yam-card{background:#fff;color:#111;width:min(560px,100%);max-height:92vh;overflow:auto;border-radius:20px 20px 0 0;padding:20px;font:15px/1.45 system-ui}
-  .yam-card h2{margin:0 0 4px;font-size:22px}.yam-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #eee}
-  .yam-qty{display:flex;align-items:center;gap:10px}.yam-qty button{width:32px;height:32px;border-radius:50%;border:1px solid #ccc;background:#fff;font-size:17px;cursor:pointer}
-  .yam-card label{display:block;margin:12px 0 4px;font-weight:600}.yam-card input[type=text],.yam-card input[type=tel]{width:100%;box-sizing:border-box;padding:12px;border:1px solid #ccc;border-radius:10px;font-size:16px}
-  .yam-pay{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}.yam-pay label{border:2px solid #ddd;border-radius:14px;padding:14px;margin:0;cursor:pointer;font-weight:600}
-  .yam-pay input{margin-right:8px}.yam-pay label:has(input:checked){border-color:#111;background:#f6f6f6}
+  .yam-card{background:#fff!important;color:#111!important;color-scheme:light;width:min(560px,100%);max-height:92vh;overflow:auto;border-radius:20px 20px 0 0;padding:20px;font:15px/1.45 system-ui}
+  .yam-card h2{margin:0 0 4px;font-size:22px;color:#111!important}.yam-card p,.yam-card b,.yam-card span{color:inherit}.yam-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #eee}
+  .yam-qty{display:flex;align-items:center;gap:10px}.yam-qty button{width:36px;height:36px;border-radius:50%;border:1.5px solid #888;background:#fff!important;color:#111!important;font-size:20px;font-weight:700;line-height:1;cursor:pointer;padding:0}
+  .yam-card label{display:block;margin:12px 0 4px;font-weight:700;color:#222!important;font-size:14px}.yam-card input[type=text],.yam-card input[type=tel]{width:100%;box-sizing:border-box;padding:12px;border:1.5px solid #999;border-radius:10px;font-size:16px;background:#fff!important;color:#111!important}.yam-card input::placeholder{color:#666!important;opacity:1}
+  .yam-pay{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}.yam-pay label{border:2px solid #bbb;border-radius:14px;padding:14px;margin:0;cursor:pointer;font-weight:700;color:#111!important;background:#fff!important}
+  .yam-pay input[type=radio]{width:20px;height:20px;min-width:20px;accent-color:#111;margin:0 8px 0 0;vertical-align:-4px;appearance:auto}.yam-pay label:has(input:checked){border-color:#111;background:#f6f6f6}
   .yam-cta{width:100%;margin-top:16px;background:#111;color:#fff;border:0;border-radius:14px;padding:16px;font:700 16px system-ui;cursor:pointer}
-  .yam-cta:disabled{opacity:.5}.yam-ghost{width:100%;margin-top:10px;background:none;border:0;padding:10px;font:600 15px system-ui;cursor:pointer}
+  .yam-cta:disabled{opacity:.5}.yam-ghost{width:100%;margin-top:10px;background:none;border:0;padding:10px;font:600 15px system-ui;cursor:pointer;color:#111!important}
   .yam-qr{display:flex;justify-content:center;margin:16px 0}.yam-qr img,.yam-qr canvas{border:8px solid #fff;box-shadow:0 2px 16px rgba(0,0,0,.18)}
-  .yam-err{color:#b00020;font-weight:600}.yam-muted{color:#555}.yam-total{font-size:19px;font-weight:800}
+  .yam-err{color:#b00020;font-weight:600}.yam-muted{color:#444!important}.yam-total{font-size:19px;font-weight:800}
   .yam-token{background:#111;color:#fff;border-radius:16px;padding:16px;text-align:center;margin:14px 0}.yam-token small{display:block;letter-spacing:.18em;text-transform:uppercase;opacity:.75;font-weight:700}.yam-token b{display:block;font-size:34px;letter-spacing:.12em;line-height:1.15}.yam-token-btn{position:fixed;left:16px;bottom:16px;z-index:60;background:#157347;color:#fff;border:0;border-radius:999px;padding:14px 18px;font:700 15px system-ui;box-shadow:0 8px 28px rgba(0,0,0,.35);cursor:pointer}`;
   document.head.appendChild(style);
 
@@ -120,6 +120,11 @@
   async function placeOrder(card) {
     const btn = card.querySelector('#yam-place');
     const err = card.querySelector('#yam-err');
+    const tableNo = card.querySelector('#yam-table').value.trim();
+    const custName = card.querySelector('#yam-name').value.trim();
+    const phone = card.querySelector('#yam-phone').value.trim();
+    if (!tableNo && !custName) { err.textContent = 'Table number ya apna naam likho, taaki counter aapko pehchan sake.'; card.querySelector('#yam-table').focus(); return; }
+    if (phone && !/^[+0-9][0-9 -]{9,14}$/.test(phone)) { err.textContent = 'Phone number sahi likho ya khaali chhodo.'; card.querySelector('#yam-phone').focus(); return; }
     btn.disabled = true; btn.textContent = 'Placing order…'; err.textContent = '';
     try {
       const r = await fetch('/api/orders', {
