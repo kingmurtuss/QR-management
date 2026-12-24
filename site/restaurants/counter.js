@@ -4,7 +4,7 @@
 (function () {
   const app = document.getElementById('app');
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  let sb = null, venues = [], venueId = new URLSearchParams(location.search).get('venue_id') || '', timer = null;
+  let filter='all', sb = null, venues = [], venueId = new URLSearchParams(location.search).get('venue_id') || '', timer = null;
 
   // Session may live under the app key or Supabase's legacy default key
   // (Google sign-in on /restaurants/ or /). Read both, restore into the
@@ -80,11 +80,13 @@
     const prevUpi=document.getElementById('upi')?.value, prevName=document.getElementById('upiname')?.value, prevEnabled=document.getElementById('enabled')?.checked;
     const pending = d.orders.filter(o => o.payment_status === 'pending' || o.payment_status === 'claimed_paid');
     const pendingTotal = pending.reduce((s, o) => s + Number(o.total), 0);
+    const todayPaid = d.orders.filter(o=>o.payment_status==='paid' && new Date(o.created_at).toDateString()===new Date().toDateString());
+    const shown = d.orders.filter(o=>filter==='all'?true:filter==='kitchen'?['new','accepted','preparing'].includes(o.order_status):filter==='pending'?['pending','claimed_paid','pay_at_counter'].includes(o.payment_status):o.order_status==='served');
     app.innerHTML = `
     <div class="card"><div class="row">
       <select id="venue">${venues.map(x => `<option value="${esc(x.id)}" ${x.id === venueId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
       <button class="light" id="refresh">Refresh ↻</button>
-      <span class="pill ${pending.length ? 'pending' : 'paid'}">${pending.length} payment${pending.length === 1 ? '' : 's'} pending · ${money(pendingTotal, 'INR')}</span>
+      <span class="pill ${pending.length ? 'pending' : 'paid'}">${pending.length} pending · ${money(pendingTotal, 'INR')}</span><span class="pill paid">Today paid ${todayPaid.length} · ${money(todayPaid.reduce((s,o)=>s+Number(o.total),0),'INR')}</span>
     </div></div>
     <div class="card"><h2>Ordering settings</h2>
       <label><input type="checkbox" id="enabled" ${(settingsDirty && prevEnabled!==undefined ? prevEnabled : v.ordering_enabled) ? 'checked' : ''}> Ordering ON for guests (cart + checkout on menu)</label>
@@ -95,8 +97,8 @@
       <p class="muted">Guest scans the table QR, adds dishes, then pays this UPI ID with the exact bill amount — or chooses pay at counter.</p>
       <div class="row"><button id="save">Save settings</button><span id="save-note" class="muted"></span></div>
     </div>
-    <div class="card"><h2>Orders</h2>
-      ${d.orders.length ? d.orders.map(o => `
+    <div class="card"><h2>Orders — counter & kitchen</h2><div class="row">${[['all','All orders'],['kitchen','🍳 Kitchen (new/preparing)'],['pending','💰 Payment pending'],['served','✓ Served']].map(([f,l])=>`<button class="${filter===f?'':'light'}" data-filter="${f}">${l}</button>`).join('')}</div>
+      ${shown.length ? shown.map(o => `
       <div class="order">
         <div class="row"><b class="token">Token ${esc(o.code)}</b><span class="total">${money(o.total, o.currency)}</span>
           <span class="pill ${esc(o.payment_status)}">${o.payment_method === 'upi' ? 'UPI' : 'Counter'} · ${esc(o.payment_status.replace('_', ' '))}</span>
@@ -114,6 +116,7 @@
       </div>`).join('') : '<p class="muted">No orders yet. Turn ordering ON above and share the table QR.</p>'}
     </div>`;
     ['upi','upiname','enabled'].forEach(id=>document.getElementById(id).addEventListener('input',()=>settingsDirty=true));
+    app.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{filter=b.dataset.filter;render(d);});
     document.getElementById('venue').onchange = e => { venueId = e.target.value; load(); };
     document.getElementById('refresh').onclick = load;
     document.getElementById('save').onclick = async () => {
