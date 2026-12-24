@@ -137,7 +137,7 @@ export default async function handler(req) {
         p_customer_phone: text(b.customer_phone, 20), p_note: text(b.note, 500),
         p_payment_method: method, p_guest_token_hash: hash(token),
       });
-      const order = placed.order; const orderId = String(order.id); const code = orderId.slice(0, 8).toUpperCase();
+      const order = placed.order ?? placed; const orderId = String(order.id); const code = orderId.slice(0, 8).toUpperCase();
       return json({
         order: {
           id: orderId, code, total: Number(order.total),
@@ -146,9 +146,9 @@ export default async function handler(req) {
         },
         guest_token: token,
         upi_link: method === 'upi'
-          ? upiLink({ upiId: placed.upi_id, name: placed.upi_name || placed.venue_name, amount: Number(order.total), note: `Order ${code} ${placed.venue_name}` })
+          ? upiLink({ upiId: (placed.upi_id || v.upi_id), name: placed.upi_name || v.upi_name || placed.venue_name || v.name, amount: Number(order.total), note: `Order ${code} ${placed.venue_name || v.name}` })
           : null,
-        upi_id: method === 'upi' ? placed.upi_id : null,
+        upi_id: method === 'upi' ? (placed.upi_id || v.upi_id) : null,
       });
     }
 
