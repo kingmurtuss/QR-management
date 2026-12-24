@@ -54,3 +54,35 @@ that is heavy and risky. The direct UPI QR above needs no extra server, no
 gateway fee, and counter confirmation is honest and reliable for dine-in.
 Revisit a regulated aggregator (e.g. Razorpay) if automatic verification or
 cards/netbanking are needed later.
+
+## Call for service (waiter / bill / water)
+
+Guest flow: scan table QR (or tap the NFC table card) → **🛎 Call for
+service** button (bottom-left, shown when service is ON) → table number
+(prefilled from the link or remembered on the phone) + optional note →
+tap **🔔 Call Waiter**, **🧾 Request Bill**, **💧 Water**,
+**🧹 Clean Table** or **📖 Printed Menu** → "Request sent! Staff has
+been alerted."
+
+Counter dashboard (`/restaurants/counter.html`) shows a
+**🛎 Service requests** card above Orders with a pending count pill;
+new pending requests beep. Staff tap **Accept**, then **Done ✓**
+(or **Cancel**). The card also has the **Service requests ON/OFF**
+toggle for the restaurant (default ON once the migration runs).
+
+Per-table QR/NFC cards: link each table's card to
+`/restaurants/?venue=<slug>&table=<n>` (e.g.
+`?venue=zaika-darbar&table=5`) so the table number is prefilled for
+both service calls and checkout; the guest can still edit it.
+Repeat taps of the same request from the same table within 2 minutes
+return the existing open request instead of creating duplicates.
+
+One-time setup: Supabase → SQL Editor → run
+`supabase/migrations/20261224193000_service_requests.sql` once
+(idempotent, safe to re-run; requires the earlier
+`20261223180000_qr_rpc_no_service_role.sql` RPCs). Until it runs, the
+guest button stays hidden and the counter card shows a setup-pending
+note while orders keep working. No service_role secret is used:
+guests and counter go through SECURITY DEFINER RPCs
+(`qr_request_service`, `qr_counter_service_requests`,
+`qr_update_service_request`, `qr_save_service_settings`).

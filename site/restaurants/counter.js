@@ -1,6 +1,7 @@
-// Counter dashboard: signed-in manager/agent/admin sees guest orders,
-// confirms UPI payments, collects pay-at-counter bills, and sets the
-// restaurant UPI ID + ordering on/off.
+// Counter dashboard: signed-in manager/agent/admin sees guest orders and
+// call-for-service requests (waiter/bill/water/clean/menu), confirms UPI
+// payments, collects pay-at-counter bills, and sets the restaurant UPI ID
+// + ordering/service on/off.
 (function () {
   const app = document.getElementById('app');
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -51,6 +52,20 @@
   }
   const money = (n, cur) => (cur === 'INR' ? '₹' : cur + ' ') + Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 });
   const when = t => new Date(t).toLocaleString('en-IN', { hour: 'numeric', minute: '2-digit', day: 'numeric', month: 'short' });
+  const SERVICE_LABELS = { waiter: '🔔 Call Waiter', bill: '🧾 Request Bill', water: '💧 Water', clean: '🧹 Clean Table', menu: '📖 Printed Menu' };
+  let serviceDirty = false, seenServiceIds = null, seenVenueId = '';
+  function beep() {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      const ctx = new Ctx();
+      const osc = ctx.createOscillator(), gain = ctx.createGain();
+      osc.frequency.value = 880; gain.gain.value = 0.08;
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.start(); osc.stop(ctx.currentTime + 0.25);
+      osc.onended = () => ctx.close().catch(() => {});
+    } catch { /* autoplay policy may block until staff interact; never throw */ }
+  }
 
   async function load() {
     try {
@@ -60,7 +75,16 @@
         if (!venues.some(v => v.id === venueId)) venueId = venues[0].id;
       }
       const d = await api({ action: 'orders', venue_id: venueId });
-      render(d);
+      // Service queue loads separately: if its migration has not run yet,
+      // orders must still render with a setup-pending note in that card.
+      let svc;
+      try {
+        svc = await api({ action: 'service-requests', venue_id: venueId });
+      } catch (e) {
+        if (e.message === 'SIGN_IN_REQUIRED') throw e;
+        svc = { error: e.message, requests: [], venue: null };
+      }
+      render(d, svc);
     } catch (e) {
       const signIn = e.message === 'SIGN_IN_REQUIRED';
       app.innerHTML = `<div class="card"><p class="err">${signIn ? 'Please sign in to see counter orders.' : esc(e.message)}</p>
@@ -75,9 +99,39 @@
   }
 
   let settingsDirty=false;
-  function render(d) {
+  function render(d, svc) {
     const v = d.venue;
     const prevUpi=document.getElementById('upi')?.value, prevName=document.getElementById('upiname')?.value, prevEnabled=document.getElementById('enabled')?.checked;
+    const prevServiceEnabled=document.getElementById('service-enabled')?.checked;
+    const svcRequests = svc?.requests || [];
+    const svcPending = svcRequests.filter(r => r.status === 'pending').length;
+    // Beep only for a pending request that was not in any earlier load
+    // (first load and venue switches never beep).
+    if (seenVenueId !== venueId) { seenVenueId = venueId; seenServiceIds = null; }
+    if (svc && !svc.error) {
+      if (seenServiceIds && svcRequests.some(r => r.status === 'pending' && !seenServiceIds.has(r.id))) beep();
+      seenServiceIds = new Set([...(seenServiceIds || []), ...svcRequests.map(r => r.id)]);
+    }
+    const svcPill = { pending: 'pending', accepted: 'claimed_paid', completed: 'paid', cancelled: 'cancelled' };
+    const serviceCard = `
+    <div class="card"><h2>🛎 Service requests${svcPending ? ` · ${svcPending} pending` : ''}</h2>
+      ${svc?.error ? `<p class="muted">Service requests setup pending: ${esc(svc.error)}</p>` : `
+      <label><input type="checkbox" id="service-enabled" ${(serviceDirty && prevServiceEnabled !== undefined ? prevServiceEnabled : svc?.venue?.service_enabled) ? 'checked' : ''}> Service requests ON (guests can call waiter / bill / water from table QR)</label>
+      <div class="row"><button id="service-save">Save service setting</button><span id="service-note" class="muted"></span></div>
+      ${svcRequests.length ? svcRequests.map(r => `
+      <div class="order" ${['completed', 'cancelled'].includes(r.status) ? 'style="opacity:.55"' : ''}>
+        <div class="row"><b style="font-size:20px">Table ${esc(r.table_no)}</b>
+          <span>${esc(SERVICE_LABELS[r.request_type] || r.request_type)}</span>
+          <span class="pill ${svcPill[r.status] || ''}">${esc(r.status)}</span>
+          <span class="muted">${when(r.created_at)}</span></div>
+        ${r.note ? `<div class="muted">${esc(r.note)}</div>` : ''}
+        ${['pending', 'accepted'].includes(r.status) ? `<div class="row" style="margin-top:8px">
+          ${r.status === 'pending' ? `<button data-svc-status="accepted" data-svc-id="${esc(r.id)}">Accept</button>` : ''}
+          <button class="green" data-svc-status="completed" data-svc-id="${esc(r.id)}">Done ✓</button>
+          <button class="light" data-svc-status="cancelled" data-svc-id="${esc(r.id)}">Cancel</button>
+        </div>` : ''}
+      </div>`).join('') : '<p class="muted">No service requests yet. Guests tap “🛎 Call for service” on the table QR page.</p>'}`}
+    </div>`;
     const pending = d.orders.filter(o => o.payment_status === 'pending' || o.payment_status === 'claimed_paid');
     const pendingTotal = pending.reduce((s, o) => s + Number(o.total), 0);
     const todayPaid = d.orders.filter(o=>o.payment_status==='paid' && new Date(o.created_at).toDateString()===new Date().toDateString());
@@ -86,7 +140,7 @@
     <div class="card"><div class="row">
       <select id="venue">${venues.map(x => `<option value="${esc(x.id)}" ${x.id === venueId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
       <button class="light" id="refresh">Refresh ↻</button>
-      <span class="pill ${pending.length ? 'pending' : 'paid'}">${pending.length} pending · ${money(pendingTotal, 'INR')}</span><span class="pill paid">Today paid ${todayPaid.length} · ${money(todayPaid.reduce((s,o)=>s+Number(o.total),0),'INR')}</span>
+      <span class="pill ${pending.length ? 'pending' : 'paid'}">${pending.length} pending · ${money(pendingTotal, 'INR')}</span><span class="pill paid">Today paid ${todayPaid.length} · ${money(todayPaid.reduce((s,o)=>s+Number(o.total),0),'INR')}</span><span class="pill ${svcPending ? 'pending' : 'paid'}">🛎 ${svcPending} service pending</span>
     </div></div>
     <div class="card"><h2>Ordering settings</h2>
       <label><input type="checkbox" id="enabled" ${(settingsDirty && prevEnabled!==undefined ? prevEnabled : v.ordering_enabled) ? 'checked' : ''}> Ordering ON for guests (cart + checkout on menu)</label>
@@ -97,6 +151,7 @@
       <p class="muted">Guest scans the table QR, adds dishes, then pays this UPI ID with the exact bill amount — or chooses pay at counter.</p>
       <div class="row"><button id="save">Save settings</button><span id="save-note" class="muted"></span></div>
     </div>
+    ${serviceCard}
     <div class="card"><h2>Orders — counter & kitchen</h2><div class="row">${[['all','All orders'],['kitchen','🍳 Kitchen (new/preparing)'],['pending','💰 Payment pending'],['served','✓ Served']].map(([f,l])=>`<button class="${filter===f?'':'light'}" data-filter="${f}">${l}</button>`).join('')}</div>
       ${shown.length ? shown.map(o => `
       <div class="order">
@@ -116,7 +171,26 @@
       </div>`).join('') : '<p class="muted">No orders yet. Turn ordering ON above and share the table QR.</p>'}
     </div>`;
     ['upi','upiname','enabled'].forEach(id=>document.getElementById(id).addEventListener('input',()=>settingsDirty=true));
-    app.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{filter=b.dataset.filter;render(d);});
+    app.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{filter=b.dataset.filter;render(d, svc);});
+    document.getElementById('service-enabled')?.addEventListener('input', () => serviceDirty = true);
+    const serviceSave = document.getElementById('service-save');
+    if (serviceSave) serviceSave.onclick = async () => {
+      const note = document.getElementById('service-note');
+      try {
+        await api({ action: 'save-service-settings', venue_id: venueId, service_enabled: document.getElementById('service-enabled').checked });
+        note.textContent = 'Saved ✓'; serviceDirty = false; load();
+      } catch (e) { note.textContent = e.message; note.className = 'err'; }
+    };
+    app.querySelectorAll('[data-svc-status]').forEach(b => b.onclick = async () => {
+      try {
+        await api({ action: 'update-service-request', venue_id: venueId, request_id: b.dataset.svcId, status: b.dataset.svcStatus });
+      } catch (e) {
+        const note = document.getElementById('service-note');
+        if (note) { note.textContent = e.message; note.className = 'err'; }
+        return;
+      }
+      load();
+    });
     document.getElementById('venue').onchange = e => { venueId = e.target.value; load(); };
     document.getElementById('refresh').onclick = load;
     document.getElementById('save').onclick = async () => {

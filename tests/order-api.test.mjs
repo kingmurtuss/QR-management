@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { priceOrder, upiLink, UPI_ID_RE } from '../netlify/functions/order-api.mjs';
+import { priceOrder, upiLink, UPI_ID_RE, SERVICE_TYPES, validateServiceRequest } from '../netlify/functions/order-api.mjs';
 
 const menu = [
   { id: '1', name: 'Biryani', price: 249, available: true },
@@ -30,4 +30,22 @@ test('UPI link carries restaurant VPA and exact amount', () => {
   assert.equal(p.get('cu'), 'INR');
   assert.ok(UPI_ID_RE.test('restaurant.name-1@okaxis'));
   assert.ok(!UPI_ID_RE.test('not-a-upi-id'));
+});
+
+test('service request validation trims and caps the table number', () => {
+  assert.deepEqual(SERVICE_TYPES, ['waiter', 'bill', 'water', 'clean', 'menu']);
+  assert.deepEqual(validateServiceRequest('waiter', ' 5 '), { request_type: 'waiter', table_no: '5' });
+  assert.equal(validateServiceRequest('bill', 'x'.repeat(40)).table_no.length, 30);
+  for (const type of SERVICE_TYPES) assert.equal(validateServiceRequest(type, 'T1').request_type, type);
+});
+
+test('service request validation rejects bad type and empty table', () => {
+  assert.throws(() => validateServiceRequest('chef', '5'),
+    e => e.status === 400 && e.message === 'Choose a service request');
+  assert.throws(() => validateServiceRequest(undefined, '5'),
+    e => e.status === 400 && e.message === 'Choose a service request');
+  assert.throws(() => validateServiceRequest('water', '   '),
+    e => e.status === 400 && e.message === 'Enter your table number');
+  assert.throws(() => validateServiceRequest('water', undefined),
+    e => e.status === 400 && e.message === 'Enter your table number');
 });

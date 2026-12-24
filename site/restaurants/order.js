@@ -1,4 +1,4 @@
-// YAM Table guest ordering: cart on the scanned menu, checkout with
+// YAM Table guest ordering + call for service: cart on the scanned menu, checkout with
 // Pay online (restaurant UPI QR, exact amount) or Pay at counter.
 // Prices shown here are display-only; the server recomputes the total.
 (function () {
@@ -25,7 +25,11 @@
   .yam-cta:disabled{opacity:.5}.yam-ghost{width:100%;margin-top:10px;background:none;border:0;padding:10px;font:600 15px system-ui;cursor:pointer;color:#111!important}
   .yam-qr{display:flex;justify-content:center;margin:16px 0}.yam-qr img,.yam-qr canvas{border:8px solid #fff;box-shadow:0 2px 16px rgba(0,0,0,.18)}
   .yam-err{color:#b00020;font-weight:600}.yam-muted{color:#444!important}.yam-total{font-size:19px;font-weight:800}
-  .yam-token{background:#111;color:#fff;border-radius:16px;padding:16px;text-align:center;margin:14px 0}.yam-token small{display:block;letter-spacing:.18em;text-transform:uppercase;opacity:.75;font-weight:700}.yam-token b{display:block;font-size:34px;letter-spacing:.12em;line-height:1.15}.yam-token-btn{position:fixed;left:16px;bottom:16px;z-index:60;background:#157347;color:#fff;border:0;border-radius:999px;padding:14px 18px;font:700 15px system-ui;box-shadow:0 8px 28px rgba(0,0,0,.35);cursor:pointer}`;
+  .yam-token{background:#111;color:#fff;border-radius:16px;padding:16px;text-align:center;margin:14px 0}.yam-token small{display:block;letter-spacing:.18em;text-transform:uppercase;opacity:.75;font-weight:700}.yam-token b{display:block;font-size:34px;letter-spacing:.12em;line-height:1.15}.yam-token-btn{position:fixed;left:16px;bottom:76px;z-index:60;background:#157347;color:#fff;border:0;border-radius:999px;padding:14px 18px;font:700 15px system-ui;box-shadow:0 8px 28px rgba(0,0,0,.35);cursor:pointer}
+  .yam-service-btn{position:fixed;left:16px;bottom:16px;z-index:60;background:#111;color:#fff;border:0;border-radius:999px;padding:14px 20px;font:600 15px system-ui;box-shadow:0 8px 28px rgba(0,0,0,.35);cursor:pointer}
+  .yam-svc-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+  .yam-svc-btn{background:#f6f6f6;color:#111!important;border:2px solid #bbb;border-radius:14px;padding:18px 10px;font:700 16px system-ui;cursor:pointer}
+  .yam-svc-btn:disabled{opacity:.5}`;
   document.head.appendChild(style);
 
   const money = n => ((venue?.currency || 'INR') === 'INR' ? '₹' : venue.currency + ' ') + Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 });
@@ -34,6 +38,15 @@
   const cartTotal = () => [...cart.entries()].reduce((sum, [id, q]) => sum + Number(itemById(id)?.price || 0) * q, 0);
 
   const tokenKey = 'yam-last-order-' + slug;
+  const tableKey = 'yam-table-' + slug;
+  // Per-table QR/NFC cards link with ?table=<n>; remember it on this phone
+  // so checkout and service calls come prefilled next time.
+  const savedTable = () => {
+    const fromUrl = (params.get('table') || '').trim().slice(0, 30);
+    if (fromUrl) return fromUrl;
+    try { return (localStorage.getItem(tableKey) || '').slice(0, 30); } catch { return ''; }
+  };
+  const rememberTable = t => { try { if (t) localStorage.setItem(tableKey, t); } catch {} };
   const tokenBox = d => `<div class="yam-token"><small>Your token · counter pe ye dikhao</small><b>${esc(d.order.code)}</b></div>`;
   function saveOrder(d){ try{ localStorage.setItem(tokenKey, JSON.stringify(d)); }catch{} renderTokenBtn(); }
   function savedOrder(){ try{ return JSON.parse(localStorage.getItem(tokenKey)||'null'); }catch{ return null; } }
@@ -96,7 +109,7 @@
       <h2>Your order</h2><p class="yam-muted">${esc(venue.name)} · pay online by UPI or at the counter</p>
       ${rows}
       <div class="yam-row"><span>Total</span><span class="yam-total">${money(cartTotal())}</span></div>
-      <label>Table number</label><input type="text" id="yam-table" maxlength="30" placeholder="e.g. 5">
+      <label>Table number</label><input type="text" id="yam-table" maxlength="30" placeholder="e.g. 5" value="${esc(savedTable())}">
       <label>Your name</label><input type="text" id="yam-name" maxlength="100" placeholder="Name for the counter">
       <label>Phone (optional)</label><input type="tel" id="yam-phone" maxlength="20" placeholder="10-digit mobile">
       <label>How will you pay?</label>
@@ -150,6 +163,7 @@
         total: Number(order.total ?? total),
         payment_method: order.payment_method || 'counter' } };
       saveOrder(safe);
+      rememberTable(tableNo);
       try {
         if (safe.order.payment_method === 'upi' && d.upi_link) showUpi(safe);
         else showCounter(safe);
@@ -195,13 +209,74 @@
     card.querySelector('#yam-close').onclick = closeSheet;
   }
 
+  const SERVICE_LABELS = { waiter: '🔔 Call Waiter', bill: '🧾 Request Bill', water: '💧 Water', clean: '🧹 Clean Table', menu: '📖 Printed Menu' };
+  let serviceBtn = null;
+  function renderServiceBtn() {
+    if (!venue?.service_enabled || serviceBtn) return;
+    serviceBtn = document.createElement('button');
+    serviceBtn.className = 'yam-service-btn';
+    serviceBtn.textContent = '🛎 Call for service';
+    serviceBtn.onclick = openService;
+    document.body.appendChild(serviceBtn);
+  }
+
+  function openService() {
+    const card = sheet(`
+      <h2>Call for service</h2><p class="yam-muted">${esc(venue.name)} · staff ko bina awaaz diye bulao</p>
+      <label>Table number</label><input type="text" id="yam-svc-table" maxlength="30" placeholder="e.g. 5" value="${esc(savedTable())}">
+      <label>Note (optional)</label><input type="text" id="yam-svc-note" maxlength="200" placeholder="Optional note (e.g. extra plates)">
+      <div class="yam-svc-grid">
+        ${Object.entries(SERVICE_LABELS).map(([type, label]) => `<button class="yam-svc-btn" data-service="${type}">${label}</button>`).join('')}
+      </div>
+      <p class="yam-err" id="yam-svc-err"></p>
+      <button class="yam-ghost" id="yam-close">Close</button>`);
+    card.querySelector('#yam-close').onclick = closeSheet;
+    card.querySelectorAll('[data-service]').forEach(btn => btn.onclick = () => sendService(card, btn.dataset.service));
+  }
+
+  async function sendService(card, type) {
+    const err = card.querySelector('#yam-svc-err');
+    const tableNo = card.querySelector('#yam-svc-table').value.trim();
+    if (!tableNo) {
+      err.textContent = 'Table number likho, taaki staff aapki table pehchan sake.';
+      card.querySelector('#yam-svc-table').focus();
+      return;
+    }
+    const buttons = card.querySelectorAll('[data-service]');
+    buttons.forEach(b => b.disabled = true);
+    err.textContent = '';
+    try {
+      const r = await fetch('/api/orders', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          action: 'service-request', slug, request_type: type,
+          table_no: tableNo, note: card.querySelector('#yam-svc-note').value,
+        }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || 'Could not send request. Please try again.');
+      rememberTable(tableNo);
+      const done = sheet(`
+        <h2>Request sent! ✓</h2>
+        <p>Staff has been alerted.</p>
+        <p class="yam-muted">Table ${esc(d.request?.table_no || tableNo)} · ${esc(SERVICE_LABELS[d.request?.request_type || type] || type)}</p>
+        <button class="yam-cta" id="yam-close">Done</button>`);
+      done.querySelector('#yam-close').onclick = closeSheet;
+    } catch (e) {
+      err.textContent = e.message;
+      buttons.forEach(b => b.disabled = false);
+    }
+  }
+
   renderTokenBtn();
   fetch('/api/orders', {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ action: 'menu', slug }),
   }).then(r => r.json()).then(d => {
-    if (!d.venue?.ordering_enabled) return; // ordering off: menu stays as before
+    if (!d.venue) return; // unpublished/unavailable: menu stays as before
     venue = d.venue;
+    if (venue.service_enabled) renderServiceBtn();
+    if (!venue.ordering_enabled) return; // ordering off: no cart/Add buttons
     decorate(); renderCartBtn();
     new MutationObserver(() => decorate()).observe(document.getElementById('app'), { childList: true, subtree: true });
   }).catch(() => { /* ordering unavailable: guest menu unaffected */ });

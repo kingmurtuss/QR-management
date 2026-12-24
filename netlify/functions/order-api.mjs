@@ -17,6 +17,20 @@ const text = (v, n = 200) => String(v ?? '').trim().slice(0, n);
 const hash = v => createHash('sha256').update(v).digest('hex');
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 export const UPI_ID_RE = /^[a-zA-Z0-9.\-_]{2,64}@[a-zA-Z][a-zA-Z0-9.\-]{1,63}$/;
+export const SERVICE_TYPES = ['waiter', 'bill', 'water', 'clean', 'menu'];
+
+// Call-for-service validation; messages match the SQL RPC
+// (20261224193000_service_requests.sql), which re-validates authoritatively.
+export function validateServiceRequest(type, tableNo) {
+  if (!SERVICE_TYPES.includes(type)) {
+    throw Object.assign(new Error('Choose a service request'), { status: 400 });
+  }
+  const table_no = text(tableNo, 30);
+  if (!table_no) {
+    throw Object.assign(new Error('Enter your table number'), { status: 400 });
+  }
+  return { request_type: type, table_no };
+}
 
 export function upiLink({ upiId, name, amount, note }) {
   const p = new URLSearchParams({
@@ -72,7 +86,7 @@ export default async function handler(req) {
     const key = env('SUPABASE_PUBLISHABLE_KEY') || env('SUPABASE_ANON_KEY');
     if (!url || !key) return json({ error: 'Ordering is not configured yet' }, 503);
 
-    const USER_ERRORS = /not published|not enabled|pay online|not set up|at least one dish|no longer available|invalid quantity|price is not set|more than zero|order not found|please sign in|cannot manage|restaurant not found|invalid (payment|order) status|valid upi/i;
+    const USER_ERRORS = /not published|not enabled|service requests are not enabled|enter your table number|choose a service request|invalid service request status|service request not found|pay online|not set up|at least one dish|no longer available|invalid quantity|price is not set|more than zero|order not found|please sign in|cannot manage|restaurant not found|invalid (payment|order) status|valid upi/i;
     async function rpc(name, args, bearer) {
       const headers = { apikey: key, 'content-type': 'application/json' };
       if (bearer) headers.Authorization = bearer;
@@ -84,7 +98,10 @@ export default async function handler(req) {
       if (!r.ok) {
         const msg = data?.message || '';
         if (r.status === 404 || /PGRST202|Could not find the function/i.test(JSON.stringify(data || {}))) {
-          throw Object.assign(new Error('Ordering setup pending: run supabase/migrations/20261223180000_qr_rpc_no_service_role.sql in Supabase SQL Editor, then refresh.'), { status: 503 });
+          const file = name.includes('service')
+            ? '20261224193000_service_requests.sql'
+            : '20261223180000_qr_rpc_no_service_role.sql';
+          throw Object.assign(new Error(`${name.includes('service') ? 'Service requests' : 'Ordering'} setup pending: run supabase/migrations/${file} in Supabase SQL Editor, then refresh.`), { status: 503 });
         }
         if (USER_ERRORS.test(msg)) {
           throw Object.assign(new Error(msg), { status: /please sign in/i.test(msg) ? 401 : 400 });
@@ -112,6 +129,8 @@ export default async function handler(req) {
         venue: {
           id: v.id, name: v.name, slug: v.slug, currency: v.currency || 'INR',
           ordering_enabled: v.ordering_enabled === true,
+          // Hidden until the service-requests migration runs (column absent).
+          service_enabled: v.service_enabled === true,
           upi_available: UPI_ID_RE.test(v.upi_id || ''),
           menu: Array.isArray(v.menu) ? v.menu : [],
         },
@@ -152,6 +171,17 @@ export default async function handler(req) {
       });
     }
 
+    // ---- Guest: call for service (waiter / bill / water / clean / menu) ----
+    if (b.action === 'service-request') {
+      const v = await venueBySlug(b.slug);
+      if (!v) return json({ error: 'This restaurant page is not published' }, 404);
+      const { request_type, table_no } = validateServiceRequest(b.request_type, b.table_no);
+      return json(await rpc('qr_request_service', {
+        p_slug: b.slug, p_request_type: request_type,
+        p_table_no: table_no, p_note: text(b.note, 200),
+      }));
+    }
+
     // ---- Guest: "I have paid" (counter still verifies) ----
     if (b.action === 'claim-paid') {
       if (!/^(\d+|[a-f0-9-]{36})$/i.test(String(b.order_id ?? '')) || !/^[a-f0-9]{64}$/.test(b.guest_token || '')) {
@@ -163,7 +193,7 @@ export default async function handler(req) {
     }
 
     // ---- Counter / manager (signed in; JWT forwarded, RPC checks auth.uid()) ----
-    if (['my-venues', 'orders', 'update-order', 'save-settings'].includes(b.action)) {
+    if (['my-venues', 'orders', 'update-order', 'save-settings', 'service-requests', 'update-service-request', 'save-service-settings'].includes(b.action)) {
       const bearer = req.headers.get('authorization');
       if (!/^Bearer \S+$/.test(bearer || '')) return json({ error: 'Please sign in' }, 401);
 
@@ -197,6 +227,23 @@ export default async function handler(req) {
         return json(await rpc('qr_save_settings', {
           p_venue_id: b.venue_id, p_ordering_enabled: b.ordering_enabled === true,
           p_upi_id: upiId, p_upi_name: text(b.upi_name, 120),
+        }, bearer));
+      }
+      if (b.action === 'service-requests') {
+        return json(await rpc('qr_counter_service_requests', { p_venue_id: b.venue_id }, bearer));
+      }
+      if (b.action === 'update-service-request') {
+        if (!uuid.test(b.request_id || '')) return json({ error: 'Service request not found' }, 400);
+        if (!['pending', 'accepted', 'completed', 'cancelled'].includes(b.status)) {
+          return json({ error: 'Invalid service request status' }, 400);
+        }
+        return json(await rpc('qr_update_service_request', {
+          p_venue_id: b.venue_id, p_request_id: b.request_id, p_status: b.status,
+        }, bearer));
+      }
+      if (b.action === 'save-service-settings') {
+        return json(await rpc('qr_save_service_settings', {
+          p_venue_id: b.venue_id, p_service_enabled: b.service_enabled === true,
         }, bearer));
       }
     }
