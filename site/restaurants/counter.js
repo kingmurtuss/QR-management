@@ -5,7 +5,7 @@
 (function () {
   const app = document.getElementById('app');
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  let filter='all', sb = null, venues = [], venueId = new URLSearchParams(location.search).get('venue_id') || '', timer = null;
+  let filter=new URLSearchParams(location.search).get('filter')||'all', sb = null, venues = [], venueId = new URLSearchParams(location.search).get('venue_id') || '', timer = null;
 
   // Session may live under the app key or Supabase's legacy default key
   // (Google sign-in on /restaurants/ or /). Read both, restore into the
