@@ -70,6 +70,18 @@ grant select (id, slug, name, tagline, address, accent, currency,
 -- Guests never write orders directly; only via qr_place_order below.
 revoke insert, update, delete on public.restaurant_orders from anon;
 
+drop function if exists public.qr_submit_feedback(uuid,int,int,int,text,text);
+drop function if exists public.qr_join_loyalty(uuid,text,text);
+drop function if exists public.qr_get_card(uuid,text);
+drop function if exists public.qr_record_event(uuid,text);
+drop function if exists public.qr_public_venue(text,boolean);
+drop function if exists public.qr_place_order(text,jsonb,text,text,text,text,text,text);
+drop function if exists public.qr_claim_paid(uuid,text);
+drop function if exists public.qr_my_venues();
+drop function if exists public.qr_counter_orders(uuid);
+drop function if exists public.qr_update_order(uuid,uuid,text,text);
+drop function if exists public.qr_save_settings(uuid,boolean,text,text);
+
 -- ---------- helpers (not granted to anon/authenticated) ----------
 create or replace function public.qr_venue_json(v public.restaurant_venues)
 returns jsonb language sql stable security definer set search_path = public as $$
