@@ -42,7 +42,7 @@ begin
     select table_name, column_name from information_schema.columns
     where table_schema='public'
       and table_name in ('restaurant_orders','restaurant_events','restaurant_feedback','restaurant_members')
-      and is_nullable='NO' and column_default is null
+      and is_nullable='NO' and column_default is null and is_identity='NO'
   loop
     keep := case r.table_name
       when 'restaurant_orders' then array['venue_id','items','total','currency','table_no','customer_name','customer_phone','note','payment_method','payment_status','order_status','guest_token_hash']
